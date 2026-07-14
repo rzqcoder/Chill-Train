@@ -1,0 +1,1571 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Chill Train</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      overflow: hidden;
+      background: #0a0a1a;
+      font-family: 'Courier New', monospace;
+    }
+    canvas { display: block; image-rendering: pixelated; }
+    .sound-btn {
+      position: fixed; bottom: 20px; right: 20px;
+      width: 50px; height: 50px; border-radius: 50%;
+      background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2);
+      color: white; font-size: 20px; cursor: pointer; z-index: 100;
+      transition: all 0.3s ease; backdrop-filter: blur(10px);
+    }
+    .sound-btn:hover { background: rgba(233,69,96,0.3); transform: scale(1.1); }
+    .title {
+      position: fixed; top: 30px; left: 50%; transform: translateX(-50%);
+      color: rgba(255,255,255,0.3); font-size: 14px;
+      letter-spacing: 4px; text-transform: uppercase; z-index: 100;
+    }
+    .volume-slider {
+      position: fixed; bottom: 80px; right: 20px;
+      writing-mode: vertical-lr; direction: rtl;
+      width: 30px; height: 100px;
+      -webkit-appearance: none; appearance: none;
+      background: rgba(255,255,255,0.1); border-radius: 10px;
+      outline: none; z-index: 100;
+    }
+    .volume-slider::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 15px; height: 15px;
+      background: #e94560; border-radius: 50%; cursor: pointer;
+    }
+
+    .ctrl-btn {
+      position: fixed; z-index: 100;
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+      color: rgba(255,255,255,0.6); cursor: pointer;
+      transition: all 0.3s ease; backdrop-filter: blur(10px);
+      font-family: 'Courier New', monospace; user-select: none;
+    }
+    .ctrl-btn:hover { background: rgba(233,69,96,0.2); color: white; }
+
+    .horn-btn {
+      bottom: 22px; left: 22px;
+      width: 50px; height: 50px; border-radius: 50%;
+      font-size: 11px; letter-spacing: 2px;
+      text-transform: uppercase;
+    }
+    .horn-btn:active { background: rgba(233,69,96,0.4); transform: scale(0.92) !important; }
+    .horn-btn .key-hint {
+      display: block; font-size: 8px; opacity: 0.3; margin-top: 1px;
+    }
+
+    .fs-btn {
+      top: 22px; right: 22px;
+      width: 40px; height: 40px; border-radius: 10px;
+      font-size: 18px; line-height: 40px; text-align: center;
+    }
+
+    .ctrl-panel {
+      position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 8px; z-index: 100;
+      background: rgba(0,0,0,0.35); backdrop-filter: blur(12px);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 12px; padding: 5px 14px;
+    }
+    .ctrl-panel .sep { width: 1px; height: 14px; background: rgba(255,255,255,0.08); margin: 0 2px; }
+    .ctrl-panel .p-label { color: rgba(255,255,255,0.25); font-size: 9px; letter-spacing: 1px; text-transform: uppercase; }
+    .ctrl-panel button {
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
+      color: rgba(255,255,255,0.5); cursor: pointer; border-radius: 6px;
+      padding: 3px 10px; font-size: 11px; font-family: 'Courier New', monospace;
+      transition: all 0.2s ease; line-height: 1.5;
+    }
+    .ctrl-panel button:hover { background: rgba(233,69,96,0.15); color: white; }
+    .ctrl-panel button.active-btn { background: rgba(233,69,96,0.25); color: white; border-color: rgba(233,69,96,0.3); }
+    .ctrl-panel .zoom-val { color: rgba(255,255,255,0.4); font-size: 10px; min-width: 30px; text-align: center; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <div class="title">chill vibes</div>
+  <button class="sound-btn" id="soundBtn">&#128263;</button>
+  <input type="range" class="volume-slider" id="volumeSlider" min="0" max="100" value="50">
+
+  <div class="ctrl-panel" id="ctrlPanel">
+    <span class="p-label">spd</span>
+    <button data-speed="0.5">&#189;&#215;</button>
+    <button data-speed="1" class="active-btn">1&#215;</button>
+    <button data-speed="2">2&#215;</button>
+    <div class="sep"></div>
+    <span class="p-label">zoom</span>
+    <button id="zoomOut">&#8722;</button>
+    <span class="zoom-val" id="zoomVal">100%</span>
+    <button id="zoomIn">+</button>
+    <div class="sep"></div>
+    <span class="p-label">light</span>
+    <button id="headlightBtn" class="active-btn">&#9733;</button>
+    <div class="sep"></div>
+    <span class="p-label">auto</span>
+    <button id="autoHornBtn" class="active-btn">horn</button>
+  </div>
+
+  <button class="horn-btn ctrl-btn" id="hornBtn">horn<span class="key-hint">[H]</span></button>
+  <button class="fs-btn ctrl-btn" id="fullscreenBtn">&#x26F6;</button>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    const PS = 4;
+    let W, H;
+    function resize() {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    let trainWorldX = 200;
+    let currentSpeed = 1.5;
+    let targetSpeed = 1.5;
+    const trainSpeed = 1.5;
+    let headlightBrightness = 1;
+    let headlightTarget = 1;
+    const GROUND_Y_RATIO = 0.7;
+    let cameraX = 0;
+
+    const trainCars = [
+      { type: 'engine', w: 44, h: 14, color: '#e74c3c', roof: '#c0392b', accent: '#f39c12' },
+      { type: 'passenger', w: 38, h: 11, color: '#27ae60', roof: '#1e8449', accent: '#f1c40f' },
+      { type: 'cargo', w: 36, h: 10, color: '#3498db', roof: '#2980b9', accent: '#ecf0f1' },
+      { type: 'diner', w: 40, h: 11, color: '#e67e22', roof: '#d35400', accent: '#fdebd0' },
+      { type: 'tanker', w: 38, h: 10, color: '#8e44ad', roof: '#6c3483', accent: '#d2b4de' },
+      { type: 'passenger2', w: 38, h: 11, color: '#1abc9c', roof: '#16a085', accent: '#d5f5e3' },
+    ];
+    const carGap = 8;
+
+    const torches = [];
+    for (let i = 0; i < 80; i++) {
+      const side = Math.random() > 0.5 ? 'top' : 'side';
+      torches.push({
+        x: i * 200 + Math.random() * 100,
+        side: side,
+        h: Math.random() * 4 + 3
+      });
+    }
+
+    const stalactites = [];
+    for (let i = 0; i < 120; i++) {
+      stalactites.push({
+        x: Math.random() * 15000,
+        len: Math.random() * 30 + 10,
+        w: Math.random() * 3 + 2
+      });
+    }
+
+    const stalagmites = [];
+    for (let i = 0; i < 100; i++) {
+      stalagmites.push({
+        x: Math.random() * 15000,
+        len: Math.random() * 20 + 8,
+        w: Math.random() * 4 + 2
+      });
+    }
+
+    const snowflakes = [];
+    for (let i = 0; i < 200; i++) {
+      snowflakes.push({
+        x: Math.random() * 2000,
+        y: Math.random() * H,
+        r: Math.random() * 2 + 1,
+        speed: Math.random() * 0.5 + 0.2,
+        wind: Math.random() * 0.3 - 0.15,
+        opacity: Math.random() * 0.5 + 0.2
+      });
+    }
+
+    const smokeParticles = [];
+
+    // Rain streaks
+    const rainStreaks = [];
+    for (let i = 0; i < 120; i++) {
+      rainStreaks.push({
+        x: Math.random() * 2000,
+        y: Math.random() * H,
+        len: Math.random() * 8 + 4,
+        speed: Math.random() * 5 + 3,
+        opacity: Math.random() * 0.25 + 0.08
+      });
+    }
+
+    // Scenery data
+    const mountains = [];
+    for (let i = 0; i < 40; i++) {
+      mountains.push({
+        x: i * 500 + Math.random() * 200,
+        h: Math.random() * 60 + 30,
+        w: Math.random() * 200 + 150,
+        snow: Math.random() > 0.4
+      });
+    }
+
+    const trees = [];
+    for (let i = 0; i < 80; i++) {
+      trees.push({
+        x: Math.random() * 18000,
+        size: Math.random() * 6 + 3,
+        shade: Math.random() * 0.2 + 0.3,
+        side: Math.random() > 0.5 ? 'back' : 'front'
+      });
+    }
+
+    const poles = [];
+    for (let i = 0; i < 40; i++) {
+      poles.push({ x: i * 450 + Math.random() * 100 });
+    }
+
+    const signals = [];
+    for (let i = 0; i < 12; i++) {
+      signals.push({ x: i * 1500 + 300 + Math.random() * 200 });
+    }
+
+    const mileMarkers = [];
+    for (let i = 0; i < 30; i++) {
+      mileMarkers.push({ x: i * 600 + Math.random() * 100, num: i + 1 });
+    }
+
+    const stations = [];
+    for (let i = 0; i < 3; i++) {
+      stations.push({
+        x: 3000 + i * 5500 + Math.random() * 500,
+        w: Math.random() * 40 + 30
+      });
+    }
+
+    const fencePosts = [];
+    for (let i = 0; i < 120; i++) {
+      fencePosts.push({ x: Math.random() * 20000 });
+    }
+
+    function px(wx) { return wx - cameraX; }
+
+    function drawCave() {
+      const topY = 30;
+      const bottomY = H * GROUND_Y_RATIO + 20;
+
+      const caveGrad = ctx.createLinearGradient(0, 0, 0, H);
+      caveGrad.addColorStop(0, '#0a1628');
+      caveGrad.addColorStop(0.3, '#0d1f3c');
+      caveGrad.addColorStop(0.5, '#0f2847');
+      caveGrad.addColorStop(0.7, '#0d1f3c');
+      caveGrad.addColorStop(1, '#0a1628');
+      ctx.fillStyle = caveGrad;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.fillStyle = '#060e1a';
+      ctx.fillRect(0, 0, W, topY);
+
+      const floorGrad = ctx.createLinearGradient(0, bottomY, 0, H);
+      floorGrad.addColorStop(0, '#0d1a2e');
+      floorGrad.addColorStop(1, '#060e18');
+      ctx.fillStyle = floorGrad;
+      ctx.fillRect(0, bottomY, W, H - bottomY);
+
+      ctx.fillStyle = '#0b1525';
+      for (let i = 0; i < 80; i++) {
+        const rx = (i * 30 - cameraX * 0.98) % (W + 100);
+        const ry = topY + Math.sin(i * 0.5) * 8;
+        ctx.fillRect(rx < -20 ? rx + W + 100 : rx, ry, 20, 6);
+      }
+
+      ctx.fillStyle = '#0b1525';
+      for (let i = 0; i < 60; i++) {
+        const rx = (i * 35 - cameraX * 0.98) % (W + 100);
+        ctx.fillRect(rx < -20 ? rx + W + 100 : rx, bottomY - 4, 25, 8);
+      }
+
+      stalactites.forEach(s => {
+        const sx = px(s.x);
+        if (sx > -50 && sx < W + 50) {
+          ctx.fillStyle = '#1a2a40';
+          ctx.beginPath();
+          ctx.moveTo(sx - s.w, topY);
+          ctx.lineTo(sx, topY + s.len);
+          ctx.lineTo(sx + s.w, topY);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#243852';
+          ctx.beginPath();
+          ctx.moveTo(sx - s.w + 1, topY + 2);
+          ctx.lineTo(sx, topY + s.len - 2);
+          ctx.lineTo(sx + s.w - 1, topY + 2);
+          ctx.closePath();
+          ctx.fill();
+        }
+      });
+
+      stalagmites.forEach(s => {
+        const sx = px(s.x);
+        if (sx > -50 && sx < W + 50) {
+          ctx.fillStyle = '#1a2a40';
+          ctx.beginPath();
+          ctx.moveTo(sx - s.w, bottomY);
+          ctx.lineTo(sx, bottomY - s.len);
+          ctx.lineTo(sx + s.w, bottomY);
+          ctx.closePath();
+          ctx.fill();
+        }
+      });
+    }
+
+    function drawTorches() {
+      const topY = 30;
+      const t = Date.now() / 1000;
+
+      torches.forEach(torch => {
+        const tx = px(torch.x);
+        if (tx > -50 && tx < W + 50) {
+          const ty = torch.side === 'top' ? topY + torch.len + 5 : 60;
+
+          ctx.fillStyle = '#3a2510';
+          ctx.fillRect(tx - 1, ty, 3, 8);
+
+          const flicker = Math.sin(t * 8 + torch.x) * 2 + Math.sin(t * 13 + torch.x * 0.7) * 1;
+
+          for (let r = 40; r > 5; r -= 8) {
+            const alpha = 0.03 * (1 - r / 40);
+            ctx.beginPath();
+            ctx.arc(tx, ty - 2, r + flicker, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(255, 140, 40, ${alpha})`;
+            ctx.fill();
+          }
+
+          ctx.fillStyle = '#ff8020';
+          ctx.fillRect(tx - 1, ty - 4 - Math.abs(flicker), 3, 3);
+
+          ctx.fillStyle = '#ffb040';
+          ctx.fillRect(tx, ty - 3 - Math.abs(flicker), 1, 2);
+
+          ctx.fillStyle = '#ffe080';
+          ctx.fillRect(tx, ty - 2 - Math.abs(flicker), 1, 1);
+
+          const sparkCount = Math.floor(Math.random() * 3);
+          for (let i = 0; i < sparkCount; i++) {
+            const sx = tx + Math.random() * 8 - 4;
+            const sy = ty - 6 - Math.random() * 8;
+            ctx.fillStyle = `rgba(255, 180, 60, ${Math.random() * 0.5})`;
+            ctx.fillRect(sx, sy, 1, 1);
+          }
+        }
+      });
+    }
+
+    function drawTrack() {
+      const trackY = H * GROUND_Y_RATIO + 10;
+      const t = Date.now() / 1000;
+
+      // Gravel bed
+      const gravelGrad = ctx.createLinearGradient(0, trackY - 4, 0, trackY + 20);
+      gravelGrad.addColorStop(0, '#1e1c18');
+      gravelGrad.addColorStop(0.5, '#2a2720');
+      gravelGrad.addColorStop(1, '#181613');
+      ctx.fillStyle = gravelGrad;
+      ctx.fillRect(0, trackY - 4, W, 22);
+
+      // Gravel texture
+      for (let i = 0; i < W / 4 + 4; i++) {
+        const sx = (i * 4) - (cameraX * 0.98) % 4;
+        const gx = sx + Math.sin(i * 7) * 2;
+        ctx.fillStyle = Math.sin(i * 3) > 0 ? '#2a2720' : '#1a1815';
+        ctx.fillRect(gx, trackY - 2 + Math.sin(i * 5) * 2, 2, 18);
+      }
+
+      // Ground shadow under track
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(0, trackY + 18, W, 4);
+
+      // Sleepers (ties)
+      for (let i = 0; i < W / 14 + 2; i++) {
+        const sx = (i * 14) - (cameraX * 0.98) % 14;
+        const shade = Math.sin(i * 2.7) * 0.08;
+        ctx.fillStyle = `rgb(${55 + shade * 255}, ${40 + shade * 255}, ${25 + shade * 255})`;
+        ctx.fillRect(sx, trackY - 2, 10, 16);
+        ctx.fillStyle = `rgb(${65 + shade * 255}, ${50 + shade * 255}, ${35 + shade * 255})`;
+        ctx.fillRect(sx + 1, trackY - 1, 4, 14);
+        // Wood grain
+        ctx.fillStyle = `rgba(0,0,0,0.1)`;
+        ctx.fillRect(sx + 2, trackY + 2, 6, 2);
+        ctx.fillRect(sx + 3, trackY + 8, 5, 2);
+      }
+
+      // Rails
+      ctx.fillStyle = '#6a6560';
+      ctx.fillRect(0, trackY - 2, W, 3);
+      ctx.fillRect(0, trackY + 10, W, 3);
+
+      // Rail top (highlight)
+      ctx.fillStyle = '#8a8580';
+      ctx.fillRect(0, trackY - 3, W, 1);
+      ctx.fillRect(0, trackY + 9, W, 1);
+
+      // Rail edge
+      ctx.fillStyle = '#4a4540';
+      ctx.fillRect(0, trackY + 1, W, 1);
+      ctx.fillRect(0, trackY + 12, W, 1);
+
+      // Rail bolts on every other sleeper
+      for (let i = 0; i < W / 28 + 2; i++) {
+        const sx = (i * 28 + 8) - (cameraX * 0.98) % 28;
+        ctx.fillStyle = '#4a4540';
+        ctx.fillRect(sx, trackY - 3, 2, 2);
+        ctx.fillRect(sx, trackY + 11, 2, 2);
+        ctx.fillStyle = '#3a3530';
+        ctx.fillRect(sx, trackY + 10, 2, 2);
+        ctx.fillRect(sx, trackY + 2, 2, 2);
+      }
+
+      // Rail shine (animated)
+      const shinePos = (t * 60 + cameraX * 2) % (W + 100);
+      ctx.fillStyle = 'rgba(160, 155, 150, 0.15)';
+      ctx.fillRect(shinePos - 30, trackY - 3, 60, 1);
+      ctx.fillRect(shinePos - 20, trackY + 9, 40, 1);
+      ctx.fillStyle = 'rgba(180, 175, 170, 0.08)';
+      ctx.fillRect(shinePos - 10, trackY - 3, 20, 1);
+    }
+
+    function drawMountains() {
+      const trackY = H * GROUND_Y_RATIO + 10;
+
+      // Far mountains (slowest parallax)
+      ctx.fillStyle = '#0a1425';
+      for (let i = 0; i < mountains.length; i++) {
+        const m = mountains[i];
+        const mx = px(m.x * 0.3) - m.w / 2;
+        if (mx > -m.w - 50 && mx < W + 50) {
+          ctx.beginPath();
+          ctx.moveTo(mx, trackY - 10);
+          ctx.quadraticCurveTo(mx + m.w * 0.5, trackY - m.h - 10, mx + m.w, trackY - 10);
+          ctx.fill();
+        }
+      }
+
+      // Mid mountains
+      ctx.fillStyle = '#0f1e35';
+      for (let i = 0; i < mountains.length; i++) {
+        const m = mountains[i];
+        const mx = px(m.x * 0.5 + 200) - m.w / 2;
+        if (mx > -m.w - 50 && mx < W + 50) {
+          ctx.beginPath();
+          ctx.moveTo(mx, trackY - 5);
+          ctx.quadraticCurveTo(mx + m.w * 0.5, trackY - m.h * 0.7, mx + m.w, trackY - 5);
+          ctx.fill();
+        }
+      }
+
+      // Snow caps on far mountains
+      ctx.fillStyle = 'rgba(180, 200, 220, 0.15)';
+      for (let i = 0; i < mountains.length; i++) {
+        const m = mountains[i];
+        if (!m.snow) continue;
+        const mx = px(m.x * 0.3) - m.w / 2;
+        if (mx > -m.w - 50 && mx < W + 50) {
+          const peakX = mx + m.w * 0.5;
+          const peakY = trackY - m.h - 10;
+          ctx.beginPath();
+          ctx.moveTo(peakX - 20, peakY + 15);
+          ctx.lineTo(peakX, peakY);
+          ctx.lineTo(peakX + 20, peakY + 15);
+          ctx.fill();
+        }
+      }
+    }
+
+    function drawTrees() {
+      const trackY = H * GROUND_Y_RATIO + 10;
+
+      trees.forEach(tree => {
+        const tx = px(tree.x);
+        if (tx > -30 && tx < W + 30) {
+          const parallax = tree.side === 'back' ? 0.6 : 0.9;
+          const sx = px(tree.x * parallax);
+          const baseY = trackY - 8 + (tree.side === 'back' ? -10 : 4);
+
+          // Trunk
+          ctx.fillStyle = '#2a1a0a';
+          ctx.fillRect(sx - 1, baseY - tree.size * 2, 2, tree.size * 2);
+
+          // Foliage layers (triangular pine tree)
+          const green = Math.round(80 + tree.shade * 100);
+          const red = Math.round(20 + tree.shade * 30);
+          for (let layer = 0; layer < 3; layer++) {
+            const ly = baseY - tree.size * (3 - layer) * 1.2;
+            const lw = tree.size * (1.5 + layer * 0.7);
+            ctx.fillStyle = `rgb(${red + layer * 5}, ${green + layer * 10}, ${40 + layer * 5})`;
+            ctx.beginPath();
+            ctx.moveTo(sx - lw, ly);
+            ctx.lineTo(sx, ly - tree.size * (1.8 - layer * 0.2));
+            ctx.lineTo(sx + lw, ly);
+            ctx.closePath();
+            ctx.fill();
+          }
+
+          // Snow on tree
+          ctx.fillStyle = 'rgba(200, 210, 225, 0.2)';
+          ctx.beginPath();
+          ctx.moveTo(sx - tree.size * 0.5, baseY - tree.size * 5);
+          ctx.lineTo(sx, baseY - tree.size * 5.5);
+          ctx.lineTo(sx + tree.size * 0.5, baseY - tree.size * 5);
+          ctx.closePath();
+          ctx.fill();
+        }
+      });
+    }
+
+    function drawPoles() {
+      const trackY = H * GROUND_Y_RATIO + 10;
+
+      poles.forEach(p => {
+        const px2 = px(p.x);
+        if (px2 > -20 && px2 < W + 20) {
+          const baseY = trackY - 5;
+          const poleH = 32;
+
+          // Pole
+          ctx.fillStyle = '#2a2015';
+          ctx.fillRect(px2 - 2, baseY - poleH, 3, poleH);
+
+          // Crossbar
+          ctx.fillStyle = '#2a2015';
+          ctx.fillRect(px2 - 10, baseY - poleH + 4, 19, 2);
+
+          // Insulators
+          ctx.fillStyle = '#555';
+          ctx.fillRect(px2 - 8, baseY - poleH + 2, 2, 3);
+          ctx.fillRect(px2 + 6, baseY - poleH + 2, 2, 3);
+
+          // Wires sagging to next pole
+          const nextP = poles[poles.indexOf(p) + 1];
+          if (nextP) {
+            const nx = px(nextP.x);
+            if (nx > -20 && nx < W + 20) {
+              ctx.strokeStyle = 'rgba(60, 60, 60, 0.4)';
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(px2 - 7, baseY - poleH + 3);
+              ctx.quadraticCurveTo((px2 + nx) / 2, baseY - poleH + 10, nx - 7, baseY - poleH + 3);
+              ctx.stroke();
+
+              ctx.beginPath();
+              ctx.moveTo(px2 + 7, baseY - poleH + 3);
+              ctx.quadraticCurveTo((px2 + nx) / 2 + 5, baseY - poleH + 12, nx + 7, baseY - poleH + 3);
+              ctx.stroke();
+            }
+          }
+        }
+      });
+    }
+
+    function drawSignals() {
+      const trackY = H * GROUND_Y_RATIO + 10;
+      const t = Date.now() / 1000;
+
+      signals.forEach(s => {
+        const sx = px(s.x);
+        if (sx > -30 && sx < W + 30) {
+          const baseY = trackY - 5;
+
+          // Post
+          ctx.fillStyle = '#333';
+          ctx.fillRect(sx - 1, baseY - 26, 3, 26);
+
+          // Signal arm
+          ctx.fillStyle = '#c0392b';
+          ctx.fillRect(sx - 1, baseY - 26, 14, 3);
+          ctx.fillRect(sx + 12, baseY - 29, 2, 9);
+
+          // Signal light
+          const blink = Math.floor(t * 2 + s.x) % 2 === 0;
+          ctx.fillStyle = blink ? '#e74c3c' : '#5a2020';
+          ctx.fillRect(sx, baseY - 22, 3, 3);
+          if (blink) {
+            ctx.fillStyle = 'rgba(231, 76, 60, 0.3)';
+            ctx.beginPath();
+            ctx.arc(sx + 1, baseY - 20, 6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      });
+
+      // Mile markers
+      mileMarkers.forEach(m => {
+        const mx = px(m.x);
+        if (mx > -20 && mx < W + 20) {
+          const baseY = trackY - 5;
+          ctx.fillStyle = '#555';
+          ctx.fillRect(mx, baseY - 14, 2, 14);
+          ctx.fillStyle = '#aaa';
+          ctx.fillRect(mx - 2, baseY - 16, 6, 4);
+        }
+      });
+    }
+
+    function drawStation() {
+      const trackY = H * GROUND_Y_RATIO + 10;
+
+      stations.forEach(st => {
+        const sx = px(st.x);
+        if (sx > -st.w - 20 && sx < W + 20) {
+          const baseY = trackY - 5;
+
+          // Platform
+          ctx.fillStyle = '#3a3530';
+          ctx.fillRect(sx - 4, baseY + 2, st.w + 8, 8);
+
+          // Platform top
+          ctx.fillStyle = '#4a4540';
+          ctx.fillRect(sx - 4, baseY + 2, st.w + 8, 2);
+
+          // Building
+          ctx.fillStyle = '#5a3a2a';
+          ctx.fillRect(sx, baseY - 22, st.w, 22);
+
+          // Roof
+          ctx.fillStyle = '#4a2a1a';
+          ctx.fillRect(sx - 3, baseY - 26, st.w + 6, 5);
+
+          // Snow on roof
+          ctx.fillStyle = 'rgba(200, 210, 225, 0.3)';
+          ctx.fillRect(sx - 3, baseY - 28, st.w + 6, 3);
+
+          // Windows
+          ctx.fillStyle = '#1a1510';
+          ctx.fillRect(sx + 3, baseY - 16, 8, 8);
+          ctx.fillRect(sx + st.w - 11, baseY - 16, 8, 8);
+          ctx.fillStyle = '#fdebd0';
+          ctx.fillRect(sx + 4, baseY - 15, 6, 6);
+          ctx.fillRect(sx + st.w - 10, baseY - 15, 6, 6);
+
+          // Sign
+          ctx.fillStyle = '#fdebd0';
+          ctx.fillRect(sx + st.w / 2 - 10, baseY - 32, 20, 6);
+          ctx.fillStyle = '#555';
+          ctx.font = '5px monospace';
+          ctx.fillText('STOP', sx + st.w / 2 - 7, baseY - 28);
+
+          // Door
+          ctx.fillStyle = '#8b4513';
+          ctx.fillRect(sx + st.w / 2 - 4, baseY - 12, 8, 12);
+          ctx.fillStyle = '#f39c12';
+          ctx.fillRect(sx + st.w / 2 + 2, baseY - 6, 2, 2);
+        }
+      });
+    }
+
+    function drawFence() {
+      const trackY = H * GROUND_Y_RATIO + 10;
+
+      fencePosts.forEach(p => {
+        const fx = px(p.x);
+        if (fx > -10 && fx < W + 10) {
+          const baseY = trackY - 2;
+          ctx.fillStyle = '#3a2a1a';
+          ctx.fillRect(fx, baseY - 10, 2, 12);
+          ctx.fillStyle = '#4a3a2a';
+          ctx.fillRect(fx, baseY - 11, 2, 2);
+        }
+      });
+    }
+
+    function drawPixelWheel(x, y, r, rot) {
+      ctx.fillStyle = '#1a1a1a';
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+
+      ctx.fillStyle = '#2a2a2a';
+      ctx.fillRect(x - r + 1, y - r + 1, r * 2 - 2, r * 2 - 2);
+
+      ctx.fillStyle = '#3a3a3a';
+      ctx.fillRect(x - 1, y - 1, 2, 2);
+
+      ctx.fillStyle = '#4a4a4a';
+      for (let a = 0; a < 4; a++) {
+        const angle = rot + a * Math.PI / 2;
+        const dx = Math.round(Math.cos(angle) * (r - 2));
+        const dy = Math.round(Math.sin(angle) * (r - 2));
+        ctx.fillRect(x + dx - 1, y + dy - 1, 2, 2);
+      }
+    }
+
+    function drawTrain() {
+      let carX = trainWorldX;
+      const baseY = H * GROUND_Y_RATIO + 9;
+      const wheelRot = trainWorldX * 0.15;
+      const t = Date.now() / 1000;
+
+      trainCars.forEach((car, ci) => {
+        const sx = px(carX);
+        const cw = car.w * PS;
+        const ch = car.h * PS;
+        if (sx > -cw - 50 && sx < W + 50) {
+          const carTopY = baseY - ch;
+
+          // Coupling
+          if (ci > 0) {
+            ctx.fillStyle = '#5a5550';
+            ctx.fillRect(sx - 6, carTopY + ch * 0.55, 10, 4);
+            ctx.fillStyle = '#7a7570';
+            ctx.fillRect(sx - 5, carTopY + ch * 0.55 + 1, 3, 2);
+          }
+
+          if (car.type === 'engine') {
+            // === ENGINE - Classic Steam Locomotive ===
+
+            // Cow catcher
+            ctx.fillStyle = '#c0392b';
+            ctx.fillRect(sx - 8, carTopY + ch - 8, 16, 8);
+            ctx.fillStyle = '#e74c3c';
+            ctx.fillRect(sx - 6, carTopY + ch - 6, 12, 6);
+
+            // Boiler (main body)
+            ctx.fillStyle = '#e74c3c';
+            ctx.fillRect(sx + 10, carTopY + 10, cw - 20, ch - 20);
+
+            // Boiler front (round)
+            ctx.fillStyle = '#c0392b';
+            ctx.fillRect(sx + 5, carTopY + 14, 10, ch - 28);
+
+            // Cab
+            ctx.fillStyle = '#c0392b';
+            ctx.fillRect(sx + cw - 40, carTopY, 40, ch - 8);
+            ctx.fillStyle = '#e74c3c';
+            ctx.fillRect(sx + cw - 38, carTopY + 2, 36, ch - 12);
+
+            // Cab roof
+            ctx.fillStyle = '#2c3e50';
+            ctx.fillRect(sx + cw - 42, carTopY - 4, 44, 6);
+            ctx.fillStyle = '#34495e';
+            ctx.fillRect(sx + cw - 40, carTopY - 3, 40, 4);
+
+            // Cab windows
+            ctx.fillStyle = '#fdebd0';
+            ctx.fillRect(sx + cw - 34, carTopY + 8, 12, 10);
+            ctx.fillRect(sx + cw - 18, carTopY + 8, 12, 10);
+            ctx.fillStyle = '#85c1e9';
+            ctx.fillRect(sx + cw - 33, carTopY + 9, 10, 8);
+            ctx.fillRect(sx + cw - 17, carTopY + 9, 10, 8);
+
+            // Smokestack
+            ctx.fillStyle = '#2c3e50';
+            ctx.fillRect(sx + 14, carTopY - 12, 10, 22);
+            ctx.fillStyle = '#34495e';
+            ctx.fillRect(sx + 12, carTopY - 16, 14, 6);
+            ctx.fillStyle = '#2c3e50';
+            ctx.fillRect(sx + 13, carTopY - 18, 12, 4);
+
+            // Smoke puffs
+            for (let i = 0; i < 5; i++) {
+              const puffLife = ((t * 2 + i * 0.5) % 3) / 3;
+              if (puffLife < 1) {
+                const puffX = sx + 19 + Math.sin(t + i) * (i * 4) + puffLife * 30;
+                const puffY = carTopY - 20 - puffLife * 40;
+                const puffR = 4 + puffLife * 8;
+                const alpha = (1 - puffLife) * 0.4;
+                ctx.fillStyle = `rgba(180, 185, 195, ${alpha})`;
+                ctx.beginPath();
+                ctx.arc(puffX, puffY, puffR, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+
+            // Headlight
+            const hl = headlightBrightness;
+            ctx.fillStyle = `rgb(${243 * hl}, ${156 * hl}, ${18 * hl})`;
+            ctx.fillRect(sx + 3, carTopY + 18, 6, 6);
+            ctx.fillStyle = `rgba(253, 235, 208, ${hl})`;
+            ctx.fillRect(sx + 4, carTopY + 19, 4, 4);
+
+            // Light glow
+            ctx.fillStyle = `rgba(253, 235, 208, ${(0.1 + Math.sin(t * 3) * 0.05) * hl})`;
+            ctx.beginPath();
+            ctx.arc(sx + 6, carTopY + 21, 10 + hl * 10, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Light beam
+            ctx.fillStyle = `rgba(253, 235, 208, ${0.03 * hl})`;
+            ctx.beginPath();
+            ctx.moveTo(sx + 8, carTopY + 21);
+            ctx.lineTo(sx - 60, carTopY + 10);
+            ctx.lineTo(sx - 60, carTopY + 32);
+            ctx.closePath();
+            ctx.fill();
+
+            // Boiler bands
+            ctx.fillStyle = '#f39c12';
+            ctx.fillRect(sx + 18, carTopY + 12, 2, ch - 24);
+            ctx.fillRect(sx + 30, carTopY + 12, 2, ch - 24);
+            ctx.fillRect(sx + 42, carTopY + 12, 2, ch - 24);
+
+            // Dome
+            ctx.fillStyle = '#f39c12';
+            ctx.beginPath();
+            ctx.arc(sx + 50, carTopY + 10, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#f1c40f';
+            ctx.beginPath();
+            ctx.arc(sx + 50, carTopY + 9, 4, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Bell
+            ctx.fillStyle = '#f39c12';
+            ctx.fillRect(sx + 36, carTopY + 4, 4, 8);
+            ctx.fillStyle = '#f1c40f';
+            ctx.fillRect(sx + 35, carTopY + 10, 6, 4);
+
+          } else if (car.type === 'passenger' || car.type === 'passenger2') {
+            // === PASSENGER CAR ===
+
+            // Body
+            ctx.fillStyle = car.color;
+            ctx.fillRect(sx, carTopY, cw, ch);
+
+            // Roof
+            ctx.fillStyle = car.roof;
+            ctx.fillRect(sx - 2, carTopY - 4, cw + 4, 6);
+            ctx.fillStyle = 'rgba(255,255,255,0.1)';
+            ctx.fillRect(sx, carTopY - 5, cw, 2);
+
+            // Windows
+            for (let w = 0; w < 4; w++) {
+              const wx = sx + 8 + w * 28;
+              ctx.fillStyle = '#1a1510';
+              ctx.fillRect(wx, carTopY + 10, 16, 14);
+              ctx.fillStyle = '#85c1e9';
+              ctx.fillRect(wx + 1, carTopY + 11, 14, 12);
+              ctx.fillStyle = 'rgba(255,255,255,0.3)';
+              ctx.fillRect(wx + 1, carTopY + 11, 7, 5);
+            }
+
+            // Door
+            ctx.fillStyle = car.roof;
+            ctx.fillRect(sx + cw - 12, carTopY + 6, 10, ch - 6);
+            ctx.fillStyle = '#f39c12';
+            ctx.fillRect(sx + cw - 11, carTopY + 16, 3, 3);
+
+            // Stripe
+            ctx.fillStyle = car.accent;
+            ctx.fillRect(sx, carTopY + ch - 6, cw, 3);
+
+            // Snow on roof
+            ctx.fillStyle = 'rgba(200, 210, 225, 0.35)';
+            ctx.fillRect(sx - 2, carTopY - 6, cw + 4, 3);
+
+          } else if (car.type === 'cargo') {
+            // === CARGO CAR ===
+
+            // Body
+            ctx.fillStyle = car.color;
+            ctx.fillRect(sx, carTopY + 4, cw, ch - 4);
+
+            // Roof
+            ctx.fillStyle = car.roof;
+            ctx.fillRect(sx - 2, carTopY - 2, cw + 4, 6);
+
+            // Open top look
+            ctx.fillStyle = '#1a1520';
+            ctx.fillRect(sx + 4, carTopY + 2, cw - 8, 6);
+
+            // Cargo crates
+            ctx.fillStyle = '#6d4c2a';
+            ctx.fillRect(sx + 6, carTopY - 4, 14, 10);
+            ctx.fillRect(sx + 24, carTopY - 8, 18, 12);
+            ctx.fillRect(sx + 48, carTopY - 4, 14, 10);
+
+            ctx.fillStyle = '#8b6338';
+            ctx.fillRect(sx + 7, carTopY - 3, 12, 8);
+            ctx.fillRect(sx + 25, carTopY - 7, 16, 10);
+            ctx.fillRect(sx + 49, carTopY - 3, 12, 8);
+
+            // Crate straps
+            ctx.fillStyle = '#4a3520';
+            ctx.fillRect(sx + 12, carTopY - 4, 2, 10);
+            ctx.fillRect(sx + 32, carTopY - 8, 2, 12);
+            ctx.fillRect(sx + 54, carTopY - 4, 2, 10);
+
+            // Side rails
+            ctx.fillStyle = car.roof;
+            ctx.fillRect(sx, carTopY + 6, 2, ch - 10);
+            ctx.fillRect(sx + cw - 2, carTopY + 6, 2, ch - 10);
+
+            // Stripe
+            ctx.fillStyle = car.accent;
+            ctx.fillRect(sx + 4, carTopY + ch - 6, cw - 8, 2);
+
+          } else if (car.type === 'diner') {
+            // === DINER / FOOD CAR ===
+
+            // Body
+            ctx.fillStyle = car.color;
+            ctx.fillRect(sx, carTopY, cw, ch);
+
+            // Roof
+            ctx.fillStyle = car.roof;
+            ctx.fillRect(sx - 2, carTopY - 4, cw + 4, 6);
+
+            // Awning stripes
+            for (let s = 0; s < 8; s++) {
+              ctx.fillStyle = s % 2 === 0 ? '#c0392b' : '#ecf0f1';
+              ctx.fillRect(sx + s * (cw / 8), carTopY - 2, cw / 8, 4);
+            }
+
+            // Windows
+            for (let w = 0; w < 3; w++) {
+              const wx = sx + 10 + w * 34;
+              ctx.fillStyle = '#1a1510';
+              ctx.fillRect(wx, carTopY + 8, 18, 14);
+              ctx.fillStyle = '#fdebd0';
+              ctx.fillRect(wx + 1, carTopY + 9, 16, 12);
+              ctx.fillStyle = 'rgba(255,255,255,0.3)';
+              ctx.fillRect(wx + 1, carTopY + 9, 8, 5);
+            }
+
+            // Sign
+            ctx.fillStyle = '#fdebd0';
+            ctx.fillRect(sx + cw / 2 - 16, carTopY + 24, 32, 10);
+            ctx.fillStyle = '#c0392b';
+            ctx.font = '7px monospace';
+            ctx.fillText('DINER', sx + cw / 2 - 12, carTopY + 32);
+
+            // Stripe
+            ctx.fillStyle = car.accent;
+            ctx.fillRect(sx, carTopY + ch - 4, cw, 3);
+
+          } else if (car.type === 'tanker') {
+            // === TANKER CAR ===
+
+            // Tank body (rounded)
+            ctx.fillStyle = car.color;
+            ctx.fillRect(sx + 6, carTopY + 6, cw - 12, ch - 12);
+
+            // Tank ends (rounded look)
+            ctx.fillStyle = '#7d3c98';
+            ctx.fillRect(sx + 2, carTopY + 10, 8, ch - 20);
+            ctx.fillRect(sx + cw - 10, carTopY + 10, 8, ch - 20);
+
+            // Tank bands
+            ctx.fillStyle = '#5a2d6a';
+            ctx.fillRect(sx + 14, carTopY + 4, 3, ch - 8);
+            ctx.fillRect(sx + cw / 2, carTopY + 4, 3, ch - 8);
+            ctx.fillRect(sx + cw - 18, carTopY + 4, 3, ch - 8);
+
+            // Top valve
+            ctx.fillStyle = '#6c3483';
+            ctx.fillRect(sx + cw / 2 - 4, carTopY, 8, 8);
+            ctx.fillStyle = '#8e44ad';
+            ctx.fillRect(sx + cw / 2 - 3, carTopY + 1, 6, 5);
+
+            // Label
+            ctx.fillStyle = 'rgba(255,255,255,0.15)';
+            ctx.fillRect(sx + 22, carTopY + 14, cw - 44, 14);
+
+            // Snow
+            ctx.fillStyle = 'rgba(200, 210, 225, 0.3)';
+            ctx.fillRect(sx + 8, carTopY + 4, cw - 16, 3);
+          }
+
+          // Wheels (all cars)
+          const wy = baseY - 6;
+          drawPixelWheel(sx + 10, wy, 5, wheelRot);
+          drawPixelWheel(sx + cw - 10, wy, 5, wheelRot);
+
+          // Extra wheels on engine and diner
+          if (car.type === 'engine' || car.type === 'diner') {
+            drawPixelWheel(sx + cw / 2, wy, 5, wheelRot);
+          }
+        }
+
+        carX += car.w + carGap;
+      });
+    }
+
+    function updateSmoke() {
+      const engineX = px(trainWorldX + 25);
+      const engineY = H * GROUND_Y_RATIO - 50;
+
+      if (Math.random() > 0.5) {
+        smokeParticles.push({
+          x: engineX + Math.random() * 4 - 2,
+          y: engineY,
+          vx: Math.random() * 0.5 - 0.1,
+          vy: -Math.random() * 1.2 - 0.4,
+          size: Math.random() * 3 + 1,
+          life: 1
+        });
+      }
+
+      for (let i = smokeParticles.length - 1; i >= 0; i--) {
+        const p = smokeParticles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.size += 0.08;
+        p.life -= 0.015;
+
+        if (p.life <= 0) {
+          smokeParticles.splice(i, 1);
+          continue;
+        }
+
+        ctx.fillStyle = `rgba(100, 110, 130, ${p.life * 0.4})`;
+        ctx.fillRect(
+          Math.round(p.x / 2) * 2,
+          Math.round(p.y / 2) * 2,
+          Math.round(p.size / 2) * 2,
+          Math.round(p.size / 2) * 2
+        );
+      }
+    }
+
+    function drawSnow() {
+      snowflakes.forEach(s => {
+        s.y += s.speed;
+        s.x += s.wind + Math.sin(Date.now() / 1500 + s.x * 0.01) * 0.1;
+
+        if (s.y > H * GROUND_Y_RATIO + 10) {
+          s.y = -5;
+          s.x = cameraX + Math.random() * W;
+        }
+
+        const sx = (s.x - cameraX) % (W + 20);
+        const drawX = sx < -10 ? sx + W + 20 : sx;
+
+        ctx.fillStyle = `rgba(180, 200, 220, ${s.opacity})`;
+        ctx.fillRect(Math.round(drawX), Math.round(s.y), Math.round(s.r), Math.round(s.r));
+      });
+    }
+
+    function drawRain() {
+      rainStreaks.forEach(r => {
+        r.y += r.speed;
+        r.x += 0.4 + Math.sin(r.y * 0.008) * 0.3;
+
+        if (r.y > H) {
+          r.y = -r.len;
+          r.x = cameraX + Math.random() * W;
+        }
+
+        const sx = (r.x - cameraX * 0.95) % (W + 20);
+        const drawX = sx < -10 ? sx + W + 20 : sx;
+
+        ctx.fillStyle = `rgba(160, 180, 210, ${r.opacity})`;
+        ctx.fillRect(Math.round(drawX), Math.round(r.y), 1, Math.round(r.len));
+      });
+    }
+
+    function drawVignette() {
+      const grad = ctx.createRadialGradient(W / 2, H / 2, W * 0.2, W / 2, H / 2, W * 0.7);
+      grad.addColorStop(0, 'transparent');
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0.7)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    function drawScanlines() {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
+      for (let y = 0; y < H; y += 3) {
+        ctx.fillRect(0, y, W, 1);
+      }
+    }
+
+    function animate() {
+      ctx.clearRect(0, 0, W, H);
+
+      currentSpeed += (targetSpeed - currentSpeed) * 0.06;
+      headlightBrightness += (headlightTarget - headlightBrightness) * 0.06;
+      trainWorldX += currentSpeed;
+      cameraX = trainWorldX - W * 0.3;
+
+      // Background layers
+      drawCave();
+      drawMountains();
+      drawTrees();
+
+      // Midground
+      drawTorches();
+
+      // Track & scenery
+      drawTrack();
+      drawFence();
+      drawPoles();
+      drawSignals();
+      drawStation();
+
+      // Train & effects
+      drawTrain();
+      updateSmoke();
+      drawRain();
+      drawSnow();
+      drawVignette();
+      drawScanlines();
+
+      requestAnimationFrame(animate);
+    }
+
+    animate();
+  </script>
+
+<script>
+    let audioCtx = null;
+    let masterGain = null;
+    let isPlaying = false;
+    let noteTimer = null;
+    let bassTimer = null;
+    const volSlider = document.getElementById('volumeSlider');
+    const audioSources = [];
+
+    function makeBrownNoise(ctx, durSec) {
+      const len = ctx.sampleRate * durSec;
+      const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = buf.getChannelData(ch);
+        let last = 0;
+        for (let i = 0; i < len; i++) {
+          last = (last + (Math.random() * 2 - 1) * 0.05) * 0.96;
+          d[i] = last * 0.5;
+        }
+      }
+      return buf;
+    }
+
+    function makeWhiteNoise(ctx, durSec) {
+      const len = ctx.sampleRate * durSec;
+      const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = buf.getChannelData(ch);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * 0.5;
+      }
+      return buf;
+    }
+
+    let musicOn = false;
+    const chords = [
+      [261.6, 329.6, 392.0],
+      [220.0, 277.2, 329.6],
+      [246.9, 311.1, 370.0],
+      [220.0, 277.2, 329.6]
+    ];
+    const bassFreqs = [65.4, 55.0, 61.7, 55.0];
+    let chordIdx = 0;
+    const chordDur = 2.2;
+
+    function initAudio() {
+      if (audioCtx) audioCtx.close();
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+      masterGain = audioCtx.createGain();
+      masterGain.gain.value = volSlider.value / 100;
+      masterGain.connect(audioCtx.destination);
+
+      // === RAIN — layered brown noise for realistic rain ===
+
+      // Layer 1: Deep distant rain
+      const rainBuf1 = makeBrownNoise(audioCtx, 8);
+      const rainSrc1 = audioCtx.createBufferSource();
+      rainSrc1.buffer = rainBuf1;
+      rainSrc1.loop = true;
+      const r1LP = audioCtx.createBiquadFilter();
+      r1LP.type = 'lowpass';
+      r1LP.frequency.value = 1200;
+      const r1HP = audioCtx.createBiquadFilter();
+      r1HP.type = 'highpass';
+      r1HP.frequency.value = 60;
+      const r1G = audioCtx.createGain();
+      r1G.gain.value = 0.35;
+      rainSrc1.connect(r1LP);
+      r1LP.connect(r1HP);
+      r1HP.connect(r1G);
+      r1G.connect(masterGain);
+      rainSrc1.start();
+
+      // Layer 2: Mid-range rain on surfaces
+      const rainBuf2 = makeBrownNoise(audioCtx, 6);
+      const rainSrc2 = audioCtx.createBufferSource();
+      rainSrc2.buffer = rainBuf2;
+      rainSrc2.loop = true;
+      const r2LP = audioCtx.createBiquadFilter();
+      r2LP.type = 'lowpass';
+      r2LP.frequency.value = 3000;
+      const r2HP = audioCtx.createBiquadFilter();
+      r2HP.type = 'highpass';
+      r2HP.frequency.value = 400;
+      const r2G = audioCtx.createGain();
+      r2G.gain.value = 0.2;
+      rainSrc2.connect(r2LP);
+      r2LP.connect(r2HP);
+      r2HP.connect(r2G);
+      r2G.connect(masterGain);
+      rainSrc2.start();
+
+      // Layer 3: High hiss (rain detail)
+      const rainBuf3 = makeWhiteNoise(audioCtx, 4);
+      const rainSrc3 = audioCtx.createBufferSource();
+      rainSrc3.buffer = rainBuf3;
+      rainSrc3.loop = true;
+      const r3LP = audioCtx.createBiquadFilter();
+      r3LP.type = 'lowpass';
+      r3LP.frequency.value = 6000;
+      const r3HP = audioCtx.createBiquadFilter();
+      r3HP.type = 'highpass';
+      r3HP.frequency.value = 2000;
+      const r3G = audioCtx.createGain();
+      r3G.gain.value = 0.04;
+      rainSrc3.connect(r3LP);
+      r3LP.connect(r3HP);
+      r3HP.connect(r3G);
+      r3G.connect(masterGain);
+      rainSrc3.start();
+
+      // Slow LFO on rain volume for natural breathing feel
+      const lfo = audioCtx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.08;
+      const lfoG = audioCtx.createGain();
+      lfoG.gain.value = 0.05;
+      lfo.connect(lfoG);
+      lfoG.connect(r1G.gain);
+      lfo.start();
+
+      // Random drops (closer, louder)
+      function dropLoop() {
+        if (!isPlaying) return;
+        setTimeout(() => {
+          if (!isPlaying) return;
+          const osc = audioCtx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.value = 600 + Math.random() * 2000;
+          const g = audioCtx.createGain();
+          g.gain.setValueAtTime(0, audioCtx.currentTime);
+          g.gain.linearRampToValueAtTime(0.08 + Math.random() * 0.06, audioCtx.currentTime + 0.001);
+          g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.04);
+          const bp = audioCtx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = 1000 + Math.random() * 1500;
+          bp.Q.value = 2;
+          osc.connect(bp);
+          bp.connect(g);
+          g.connect(masterGain);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.04);
+          dropLoop();
+        }, Math.random() * 150 + 30);
+      }
+      dropLoop();
+
+      // Gentle water drip (every few seconds)
+      function dripLoop() {
+        if (!isPlaying) return;
+        setTimeout(() => {
+          if (!isPlaying) return;
+          for (let d = 0; d < 3; d++) {
+            const osc = audioCtx.createOscillator();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(1200 + Math.random() * 800, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(400, audioCtx.currentTime + 0.1);
+            const g = audioCtx.createGain();
+            g.gain.setValueAtTime(0, audioCtx.currentTime + d * 0.08);
+            g.gain.linearRampToValueAtTime(0.06, audioCtx.currentTime + d * 0.08 + 0.002);
+            g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + d * 0.08 + 0.1);
+            osc.connect(g);
+            g.connect(masterGain);
+            osc.start(audioCtx.currentTime + d * 0.08);
+            osc.stop(audioCtx.currentTime + d * 0.08 + 0.1);
+          }
+          dripLoop();
+        }, 2000 + Math.random() * 3000);
+      }
+      dripLoop();
+
+      // Vinyl crackle
+      const vBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * 6, audioCtx.sampleRate);
+      const vd = vBuf.getChannelData(0);
+      for (let i = 0; i < vBuf.length; i++) vd[i] = Math.random() > 0.997 ? (Math.random() * 0.3 - 0.15) : 0;
+      const vSrc = audioCtx.createBufferSource();
+      vSrc.buffer = vBuf;
+      vSrc.loop = true;
+      const vHP = audioCtx.createBiquadFilter();
+      vHP.type = 'highpass';
+      vHP.frequency.value = 3000;
+      const vG = audioCtx.createGain();
+      vG.gain.value = 0.08;
+      vSrc.connect(vHP);
+      vHP.connect(vG);
+      vG.connect(masterGain);
+      vSrc.start();
+
+      isPlaying = true;
+
+      // Resume suspended context on first interaction
+      if (audioCtx.state === 'suspended') {
+        const resume = function() {
+          audioCtx.resume();
+          document.removeEventListener('click', resume);
+          document.removeEventListener('keydown', resume);
+        };
+        document.addEventListener('click', resume, { once: true });
+        document.addEventListener('keydown', resume, { once: true });
+      }
+    }
+
+    function playChords() {
+      if (!musicOn) return;
+      const chord = chords[chordIdx % chords.length];
+      chord.forEach(freq => {
+        const o1 = audioCtx.createOscillator();
+        o1.type = 'sine';
+        o1.frequency.value = freq;
+        const o2 = audioCtx.createOscillator();
+        o2.type = 'triangle';
+        o2.frequency.value = freq * 0.998;
+        const g = audioCtx.createGain();
+        g.gain.setValueAtTime(0, audioCtx.currentTime);
+        g.gain.linearRampToValueAtTime(0.12, audioCtx.currentTime + 0.3);
+        g.gain.setValueAtTime(0.12, audioCtx.currentTime + chordDur * 0.6);
+        g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + chordDur);
+        const f = audioCtx.createBiquadFilter();
+        f.type = 'lowpass';
+        f.frequency.value = 450;
+        f.Q.value = 0.6;
+        o1.connect(f);
+        o2.connect(f);
+        f.connect(g);
+        g.connect(masterGain);
+        o1.start();
+        o2.start();
+        o1.stop(audioCtx.currentTime + chordDur);
+        o2.stop(audioCtx.currentTime + chordDur);
+      });
+      chordIdx++;
+      noteTimer = setTimeout(playChords, chordDur * 1000);
+    }
+
+    function playBass() {
+      if (!musicOn) return;
+      const o = audioCtx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = bassFreqs[chordIdx % bassFreqs.length];
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(0, audioCtx.currentTime);
+      g.gain.linearRampToValueAtTime(0.15, audioCtx.currentTime + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + chordDur * 0.8);
+      o.connect(g);
+      g.connect(masterGain);
+      o.start();
+      o.stop(audioCtx.currentTime + chordDur * 0.8);
+      bassTimer = setTimeout(playBass, chordDur * 1000);
+    }
+
+    function toggleMusic() {
+      const btn = document.getElementById('soundBtn');
+      if (!musicOn) {
+        musicOn = true;
+        btn.textContent = '\u{1F50A}';
+        playChords();
+        playBass();
+      } else {
+        musicOn = false;
+        clearTimeout(noteTimer);
+        clearTimeout(bassTimer);
+        btn.textContent = '\u{1F507}';
+      }
+    }
+
+    document.getElementById('soundBtn').addEventListener('click', toggleMusic);
+
+    volSlider.addEventListener('input', function() {
+      if (masterGain) masterGain.gain.setTargetAtTime(this.value / 100, audioCtx.currentTime, 0.05);
+    });
+
+    // === HORN ===
+    let hornCooldown = false;
+    let autoHornInterval = null;
+    let autoHornOn = true;
+
+    document.getElementById('hornBtn').addEventListener('click', function() {
+      if (isPlaying && !hornCooldown) playHorn();
+    });
+
+    document.getElementById('autoHornBtn').addEventListener('click', function() {
+      autoHornOn = !autoHornOn;
+      this.classList.toggle('active-btn');
+      if (autoHornOn) startAutoHorn();
+      else stopAutoHorn();
+    });
+
+    function startAutoHorn() {
+      stopAutoHorn();
+      autoHornInterval = setInterval(() => { if (isPlaying && !hornCooldown) playHorn(); }, 30000);
+    }
+
+    function stopAutoHorn() {
+      if (autoHornInterval) { clearInterval(autoHornInterval); autoHornInterval = null; }
+    }
+
+    function playHorn() {
+      if (!audioCtx || !isPlaying || hornCooldown) return;
+      hornCooldown = true;
+      setTimeout(() => { hornCooldown = false; }, 2200);
+      const now = audioCtx.currentTime;
+
+      const hornGain = audioCtx.createGain();
+      hornGain.gain.setValueAtTime(0.5, now);
+      hornGain.gain.setValueAtTime(0.5, now + 0.6);
+      hornGain.gain.linearRampToValueAtTime(0.3, now + 1.2);
+      hornGain.gain.exponentialRampToValueAtTime(0.001, now + 2.0);
+
+      // Lowpass — warm, not harsh
+      const lp = audioCtx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1800;
+      lp.Q.value = 0.6;
+
+      // Main whistle tone
+      const f1 = audioCtx.createOscillator();
+      f1.type = 'sine';
+      f1.frequency.setValueAtTime(410, now);
+      f1.frequency.linearRampToValueAtTime(370, now + 0.1);
+      f1.frequency.setValueAtTime(370, now + 0.5);
+      f1.frequency.linearRampToValueAtTime(360, now + 1.0);
+
+      // Subtle 2nd harmonic for richness (not harsh)
+      const f2 = audioCtx.createOscillator();
+      f2.type = 'sine';
+      f2.frequency.setValueAtTime(820, now);
+      f2.frequency.linearRampToValueAtTime(740, now + 0.1);
+      f2.frequency.setValueAtTime(740, now + 0.5);
+      f2.frequency.linearRampToValueAtTime(720, now + 1.0);
+
+      // Gentle body layer
+      const body = audioCtx.createOscillator();
+      body.type = 'triangle';
+      body.frequency.setValueAtTime(405, now);
+      body.frequency.linearRampToValueAtTime(365, now + 0.1);
+
+      const g1 = audioCtx.createGain(); g1.gain.value = 0.6;
+      const g2 = audioCtx.createGain(); g2.gain.value = 0.15;
+      const gb = audioCtx.createGain(); gb.gain.value = 0.2;
+
+      f1.connect(g1); g1.connect(lp);
+      f2.connect(g2); g2.connect(lp);
+      body.connect(gb); gb.connect(lp);
+      lp.connect(hornGain);
+
+      // Short reverb tail
+      const rLen = audioCtx.sampleRate * 0.4;
+      const rBuf = audioCtx.createBuffer(1, rLen, audioCtx.sampleRate);
+      const rd = rBuf.getChannelData(0);
+      for (let i = 0; i < rLen; i++) rd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / rLen, 4);
+      const reverb = audioCtx.createConvolver();
+      reverb.buffer = rBuf;
+      const revG = audioCtx.createGain();
+      revG.gain.value = 0.25;
+      lp.connect(reverb);
+      reverb.connect(revG);
+      revG.connect(hornGain);
+
+      // Steam burst at start
+      const noiseLen = audioCtx.sampleRate * 0.15;
+      const nBuf = audioCtx.createBuffer(1, noiseLen, audioCtx.sampleRate);
+      const nd = nBuf.getChannelData(0);
+      for (let i = 0; i < noiseLen; i++) nd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / noiseLen, 3);
+      const nSrc = audioCtx.createBufferSource();
+      nSrc.buffer = nBuf;
+      const nG = audioCtx.createGain();
+      nG.gain.setValueAtTime(0.15, now);
+      nG.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      const nF = audioCtx.createBiquadFilter();
+      nF.type = 'bandpass';
+      nF.frequency.value = 1500;
+      nF.Q.value = 0.5;
+      nSrc.connect(nF);
+      nF.connect(nG);
+      nG.connect(hornGain);
+      nSrc.start(now);
+
+      f1.start(now); f2.start(now); body.start(now);
+      f1.stop(now + 2.0); f2.stop(now + 2.0); body.stop(now + 2.0);
+
+      hornGain.connect(masterGain);
+
+      const btn = document.getElementById('hornBtn');
+      btn.classList.add('active');
+      setTimeout(() => btn.classList.remove('active'), 500);
+    }
+
+    // === SPEED ===
+    document.querySelectorAll('.ctrl-panel [data-speed]').forEach(btn => {
+      btn.addEventListener('click', function() {
+        document.querySelectorAll('.ctrl-panel [data-speed]').forEach(b => b.classList.remove('active-btn'));
+        this.classList.add('active-btn');
+        targetSpeed = trainSpeed * parseFloat(this.dataset.speed);
+      });
+    });
+
+    // === ZOOM ===
+    const zoomLevels = [0.5, 0.6, 0.75, 1, 1.25, 1.5, 2];
+    let zoomIndex = 3;
+    canvas.style.transformOrigin = 'center center';
+    canvas.style.transition = 'transform 0.35s cubic-bezier(0.175,0.885,0.32,1.275)';
+
+    function applyZoom() {
+      const z = zoomLevels[zoomIndex];
+      canvas.style.transform = `scale(${z})`;
+      document.getElementById('zoomVal').textContent = Math.round(z * 100) + '%';
+    }
+
+    document.getElementById('zoomIn').addEventListener('click', function() {
+      if (zoomIndex < zoomLevels.length - 1) { zoomIndex++; applyZoom(); }
+    });
+    document.getElementById('zoomOut').addEventListener('click', function() {
+      if (zoomIndex > 0) { zoomIndex--; applyZoom(); }
+    });
+
+    // === HEADLIGHT ===
+    document.getElementById('headlightBtn').addEventListener('click', function() {
+      headlightTarget = headlightTarget > 0.5 ? 0 : 1;
+      this.classList.toggle('active-btn');
+    });
+
+    // === FULLSCREEN ===
+    document.getElementById('fullscreenBtn').addEventListener('click', function() {
+      if (!document.fullscreenElement) {
+        document.body.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    });
+
+    document.addEventListener('fullscreenchange', function() {
+      const btn = document.getElementById('fullscreenBtn');
+      btn.textContent = document.fullscreenElement ? '\u24E7' : '\u26F6';
+    });
+
+    // === KEYBOARD SHORTCUTS ===
+    document.addEventListener('keydown', function(e) {
+      if (document.hidden) return;
+      const key = e.key.toLowerCase();
+
+      if (key === 'h' && !e.repeat) {
+        e.preventDefault();
+        if (isPlaying) playHorn();
+        return;
+      }
+      if (key === 'f') { e.preventDefault(); document.getElementById('fullscreenBtn').click(); return; }
+      if (key === '=' || key === '+') { e.preventDefault(); document.getElementById('zoomIn').click(); return; }
+      if (key === '-') { e.preventDefault(); document.getElementById('zoomOut').click(); return; }
+      if (key === 'l') { e.preventDefault(); document.getElementById('headlightBtn').click(); return; }
+      if (key === '1') { document.querySelector('[data-speed="0.5"]').click(); return; }
+      if (key === '2') { document.querySelector('[data-speed="1"]').click(); return; }
+      if (key === '3') { document.querySelector('[data-speed="2"]').click(); return; }
+    });
+
+    // Auto-init at the very end, after all event listeners are registered
+    try { initAudio(); startAutoHorn(); } catch (e) {}
+
+</script>
+</body>
+</html>
